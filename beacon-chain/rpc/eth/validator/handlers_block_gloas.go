@@ -271,6 +271,10 @@ func (s *Server) ExecutionPayloadEnvelope(w http.ResponseWriter, r *http.Request
 		httputil.HandleError(w, "could not get execution payload envelope: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if resp.EnvelopeHeze != nil {
+		writeExecutionPayloadEnvelopeHeze(w, r, resp.EnvelopeHeze, beaconBlockRoot)
+		return
+	}
 	if resp.Envelope == nil {
 		httputil.HandleError(w, "execution payload envelope not found", http.StatusNotFound)
 		return

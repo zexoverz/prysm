@@ -21,6 +21,7 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 type grpcValidatorClient struct {
@@ -436,10 +437,10 @@ func (c *grpcValidatorClient) ConnectionGeneration() uint64 {
 
 // Gloas fork methods mirror the REST split: stateless self-build publishes the contents arm
 // (envelope + blobs); stateful publishes the bare signed_envelope arm (BN attaches cached blob data).
-func (c *grpcValidatorClient) GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (*ethpb.ExecutionPayloadEnvelope, error) {
+func (c *grpcValidatorClient) GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (iface.ExecutionPayloadEnvelope, error) {
 	// Stateless: the full envelope + blobs were cached during block production.
 	if envelope, _, _ := c.envelopeCache.Peek(slot); envelope != nil {
-		if bytesutil.ToBytes32(envelope.BeaconBlockRoot) != beaconBlockRoot {
+		if bytesutil.ToBytes32(envelope.GetBeaconBlockRoot()) != beaconBlockRoot {
 			return nil, errors.New("cached execution payload envelope beacon_block_root does not match requested block")
 		}
 		return envelope, nil
@@ -455,21 +456,34 @@ func (c *grpcValidatorClient) GetExecutionPayloadEnvelope(ctx context.Context, s
 			errors.Wrap(err, "GetExecutionPayloadEnvelopeV2").Error(),
 		)
 	}
-	if resp.Envelope == nil {
+	var envelope iface.ExecutionPayloadEnvelope
+	switch {
+	case resp.EnvelopeHeze != nil:
+		envelope = resp.EnvelopeHeze
+	case resp.Envelope != nil:
+		envelope = resp.Envelope
+	default:
 		return nil, errors.New("beacon node returned nil execution payload envelope")
 	}
 	// Mirror the REST handler's root check (the gRPC request carries only the slot): the returned
 	// envelope must be for the block we are proposing before the VC signs and publishes it.
-	if bytesutil.ToBytes32(resp.Envelope.BeaconBlockRoot) != beaconBlockRoot {
+	if bytesutil.ToBytes32(envelope.GetBeaconBlockRoot()) != beaconBlockRoot {
 		return nil, errors.New("execution payload envelope beacon_block_root does not match requested block")
 	}
-	return resp.Envelope, nil
+	return envelope, nil
 }
 
 // PublishExecutionPayloadEnvelope publishes the contents arm when blobs/proofs were cached during
 // block production, and the bare signed_envelope arm otherwise (BN attaches cached blob data).
-func (c *grpcValidatorClient) PublishExecutionPayloadEnvelope(ctx context.Context, in *ethpb.SignedExecutionPayloadEnvelope) (*empty.Empty, error) {
-	var cachedEnv *ethpb.ExecutionPayloadEnvelope
+func (c *grpcValidatorClient) PublishExecutionPayloadEnvelope(ctx context.Context, signed proto.Message) (*empty.Empty, error) {
+	if heze, ok := signed.(*ethpb.SignedExecutionPayloadEnvelopeHeze); ok {
+		return c.publishExecutionPayloadEnvelopeHeze(ctx, heze)
+	}
+	in, ok := signed.(*ethpb.SignedExecutionPayloadEnvelope)
+	if !ok {
+		return nil, errors.Errorf("unsupported signed execution payload envelope type %T", signed)
+	}
+	var cachedEnv iface.ExecutionPayloadEnvelope
 	var blobs, kzgProofs [][]byte
 	if in.GetMessage().GetPayload() != nil {
 		cachedEnv, blobs, kzgProofs = c.envelopeCache.Take(primitives.Slot(in.Message.Payload.SlotNumber))

@@ -9,6 +9,7 @@ import "proto/prysm/v1alpha1/attestation.proto";
 import "proto/prysm/v1alpha1/withdrawals.proto";
 import "proto/prysm/v1alpha1/beacon_core_types.proto";
 import "proto/prysm/v1alpha1/eip_7251.proto";
+import "proto/prysm/v1alpha1/heze_envelope.proto";
 
 option go_package = "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1;eth";
 
@@ -434,6 +435,8 @@ message GenericSignedExecutionPayloadEnvelope {
   oneof envelope {
     SignedExecutionPayloadEnvelopeContents contents = 1;
     SignedExecutionPayloadEnvelope signed_envelope = 2;
+    SignedExecutionPayloadEnvelopeContentsHeze contents_heze = 3;
+    SignedExecutionPayloadEnvelopeHeze signed_envelope_heze = 4;
   }
 }
 

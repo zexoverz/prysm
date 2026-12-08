@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"strconv"
 
+	"github.com/OffchainLabs/methodical-ssz/ssz"
 	"github.com/OffchainLabs/prysm/v7/api/client/event"
 	"github.com/OffchainLabs/prysm/v7/consensus-types/primitives"
 	ethpb "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/golang/protobuf/ptypes/empty"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 )
 
 type BeaconCommitteeSelection struct {
@@ -120,6 +122,13 @@ func (s *SyncCommitteeSelection) UnmarshalJSON(input []byte) error {
 	return nil
 }
 
+// The Gloas or Heze envelope message, the signed form is built from its concrete type.
+type ExecutionPayloadEnvelope interface {
+	proto.Message
+	ssz.HashRoot
+	GetBeaconBlockRoot() []byte
+}
+
 type ValidatorClient interface {
 	// Duties is the pre-GLOAS combined endpoint (GetDuties/GetDutiesV2).
 	// This will be eventually replaced by the split duty endpoints below.
@@ -166,8 +175,8 @@ type ValidatorClient interface {
 	Host() string
 	EnsureReady(ctx context.Context) bool
 	ConnectionGeneration() uint64
-	GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (*ethpb.ExecutionPayloadEnvelope, error)
-	PublishExecutionPayloadEnvelope(ctx context.Context, in *ethpb.SignedExecutionPayloadEnvelope) (*empty.Empty, error)
+	GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (ExecutionPayloadEnvelope, error)
+	PublishExecutionPayloadEnvelope(ctx context.Context, in proto.Message) (*empty.Empty, error)
 	PayloadAttestationData(ctx context.Context, slot primitives.Slot) (*ethpb.PayloadAttestationData, error)
 	SubmitPayloadAttestation(ctx context.Context, in *ethpb.PayloadAttestationMessage) (*empty.Empty, error)
 }

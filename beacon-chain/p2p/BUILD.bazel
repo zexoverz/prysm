@@ -134,6 +134,7 @@ go_test(
         "discovery_test.go",
         "fork_test.go",
         "gossip_scoring_params_test.go",
+        "gossip_topic_mappings_heze_test.go",
         "gossip_topic_mappings_test.go",
         "handshake_test.go",
         "light_client_gloas_test.go",

@@ -19,6 +19,7 @@ import (
 	iface "github.com/OffchainLabs/prysm/v7/validator/client/iface"
 	empty "github.com/golang/protobuf/ptypes/empty"
 	gomock "go.uber.org/mock/gomock"
+	proto "google.golang.org/protobuf/proto"
 )
 
 // MockValidatorClient is a mock of ValidatorClient interface.
@@ -208,10 +209,10 @@ func (mr *MockValidatorClientMockRecorder) EventStreamIsRunning() *gomock.Call {
 }
 
 // GetExecutionPayloadEnvelope mocks base method.
-func (m *MockValidatorClient) GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (*eth.ExecutionPayloadEnvelope, error) {
+func (m *MockValidatorClient) GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (iface.ExecutionPayloadEnvelope, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetExecutionPayloadEnvelope", ctx, slot, beaconBlockRoot)
-	ret0, _ := ret[0].(*eth.ExecutionPayloadEnvelope)
+	ret0, _ := ret[0].(iface.ExecutionPayloadEnvelope)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -372,7 +373,7 @@ func (mr *MockValidatorClientMockRecorder) ProposerDuties(ctx, epoch any) *gomoc
 }
 
 // PublishExecutionPayloadEnvelope mocks base method.
-func (m *MockValidatorClient) PublishExecutionPayloadEnvelope(ctx context.Context, in *eth.SignedExecutionPayloadEnvelope) (*empty.Empty, error) {
+func (m *MockValidatorClient) PublishExecutionPayloadEnvelope(ctx context.Context, in proto.Message) (*empty.Empty, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "PublishExecutionPayloadEnvelope", ctx, in)
 	ret0, _ := ret[0].(*empty.Empty)

@@ -93,7 +93,7 @@ func TestExecutionPayloadEnvelopesByRootRPCHandler_AvailableEnvelopes(t *testing
 				SlotByBlockHash:             make(map[[32]byte]primitives.Slot),
 			}}
 			for _, envelope := range envelopes {
-				require.NoError(t, beaconDB.SaveExecutionPayloadEnvelope(ctx, envelope))
+				require.NoError(t, beaconDB.SaveExecutionPayloadEnvelope(ctx, wrapSignedEnvelope(t, envelope)))
 				payload := envelope.Message.Payload
 				hash := bytesutil.ToBytes32(payload.BlockHash)
 				reconstructor.SlotByBlockHash[hash] = payload.SlotNumber
@@ -137,10 +137,11 @@ func TestExecutionPayloadEnvelopesByRootRPCHandler_AvailableEnvelopes(t *testing
 			}
 			var receivedRoots [][32]byte
 			for _, envelope := range received {
-				root := bytesutil.ToBytes32(envelope.Message.BeaconBlockRoot)
+				msg := envelopeMessage(t, envelope)
+				root := msg.BeaconBlockRoot()
 				receivedRoots = append(receivedRoots, root)
-				assert.Equal(t, root, bytesutil.ToBytes32(envelope.Message.Payload.BlockHash))
-				assert.Equal(t, reconstructor.SlotByBlockHash[root], envelope.Message.Payload.SlotNumber)
+				assert.Equal(t, root, msg.BlockHash())
+				assert.Equal(t, reconstructor.SlotByBlockHash[root], msg.Slot())
 			}
 			assert.Equal(t, true, slices.Equal(tt.wantRoots, receivedRoots), "unexpected roots: got %v, want %v", receivedRoots, tt.wantRoots)
 			require.Equal(t, len(tt.wantBatches), len(reconstructor.batches))
@@ -180,6 +181,7 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 					BlockHash:     make([]byte, fieldparams.RootLength),
 					SlotNumber:    slot,
 				},
+				ExecutionRequests:     &enginev1.ExecutionRequestsGloas{},
 				BeaconBlockRoot:       root[:],
 				ParentBeaconBlockRoot: make([]byte, fieldparams.RootLength),
 			},
@@ -207,7 +209,7 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 			assert.NoError(t, p2p2.Encoding().DecodeWithMaxLength(stream, req))
 
 			// Only respond with envelope A (skip B).
-			err := WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeA)
+			err := WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeA))
 			assert.NoError(t, err)
 
 			assert.NoError(t, stream.CloseWrite())
@@ -217,7 +219,7 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 		envelopes, err := SendExecutionPayloadEnvelopesByRootRequest(t.Context(), clock, p1, p2p2.PeerID(), ctxMap, &reqRoots)
 		require.NoError(t, err)
 		require.Equal(t, 1, len(envelopes))
-		assert.Equal(t, rootA, bytesutil.ToBytes32(envelopes[0].Message.BeaconBlockRoot))
+		assert.Equal(t, rootA, envelopeMessage(t, envelopes[0]).BeaconBlockRoot())
 
 		if util.WaitTimeout(&wg, time.Second) {
 			t.Fatal("Did not receive stream within 1 sec")
@@ -240,8 +242,8 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 			assert.NoError(t, p2p2.Encoding().DecodeWithMaxLength(stream, req))
 
 			// Respond with A twice.
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeA))
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeA))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeA)))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeA)))
 
 			assert.NoError(t, stream.CloseWrite())
 		})
@@ -271,7 +273,7 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 			assert.NoError(t, p2p2.Encoding().DecodeWithMaxLength(stream, req))
 
 			// Respond with envelope for rootC, which was not requested.
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeC))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeC)))
 
 			assert.NoError(t, stream.CloseWrite())
 		})
@@ -302,9 +304,9 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 			assert.NoError(t, p2p2.Encoding().DecodeWithMaxLength(stream, req))
 
 			// Respond with 3 envelopes for a request of 2.
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeA))
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeB))
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeA))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeA)))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeB)))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeA)))
 
 			assert.NoError(t, stream.CloseWrite())
 		})
@@ -334,8 +336,8 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 			req := new(p2ptypes.ExecutionPayloadEnvelopesByRootReq)
 			assert.NoError(t, p2p2.Encoding().DecodeWithMaxLength(stream, req))
 
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeA))
-			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), envelopeB))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeA)))
+			assert.NoError(t, WriteExecutionPayloadEnvelopeChunk(stream, p2p2.Encoding(), wrapSignedEnvelope(t, envelopeB)))
 
 			assert.NoError(t, stream.CloseWrite())
 		})
@@ -344,8 +346,8 @@ func TestSendExecutionPayloadEnvelopesByRootRequest(t *testing.T) {
 		envelopes, err := SendExecutionPayloadEnvelopesByRootRequest(t.Context(), clock, p1, p2p2.PeerID(), ctxMap, &reqRoots)
 		require.NoError(t, err)
 		require.Equal(t, 2, len(envelopes))
-		assert.Equal(t, rootA, bytesutil.ToBytes32(envelopes[0].Message.BeaconBlockRoot))
-		assert.Equal(t, rootB, bytesutil.ToBytes32(envelopes[1].Message.BeaconBlockRoot))
+		assert.Equal(t, rootA, envelopeMessage(t, envelopes[0]).BeaconBlockRoot())
+		assert.Equal(t, rootB, envelopeMessage(t, envelopes[1]).BeaconBlockRoot())
 
 		if util.WaitTimeout(&wg, time.Second) {
 			t.Fatal("Did not receive stream within 1 sec")

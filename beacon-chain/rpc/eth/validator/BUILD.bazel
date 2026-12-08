@@ -6,6 +6,7 @@ go_library(
         "handlers.go",
         "handlers_block.go",
         "handlers_block_gloas.go",
+        "handlers_block_heze.go",
         "handlers_builder.go",
         "log.go",
         "server.go",

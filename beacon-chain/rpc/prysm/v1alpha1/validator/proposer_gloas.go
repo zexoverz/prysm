@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"sync"
 
+	"github.com/OffchainLabs/prysm/v7/beacon-chain/cache"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/state"
 	consensusblocks "github.com/OffchainLabs/prysm/v7/consensus-types/blocks"
 	"github.com/OffchainLabs/prysm/v7/consensus-types/interfaces"
@@ -84,7 +85,7 @@ func (vs *Server) buildBlockGloas(ctx context.Context, sBlk interfaces.SignedBea
 	}
 	sBlk.SetStateRoot(sr)
 
-	var envelope *ethpb.ExecutionPayloadEnvelope
+	var envelope cache.EnvelopeMessage
 	if selfBuilt { // self-build reveals its own payload later, so cache the envelope now
 		envelope, err = vs.storeExecutionPayloadEnvelope(sBlk, local)
 		if err != nil {
@@ -114,19 +115,27 @@ func (vs *Server) buildBlockGloas(ctx context.Context, sBlk interfaces.SignedBea
 
 // bundleBlockContents replaces the bare block in blk with the block contents that carry the
 // execution payload envelope and blob data.
-func bundleBlockContents(blk *ethpb.GenericBeaconBlock, envelope *ethpb.ExecutionPayloadEnvelope, kzgProofs, blobs [][]byte) error {
+func bundleBlockContents(blk *ethpb.GenericBeaconBlock, envelope cache.EnvelopeMessage, kzgProofs, blobs [][]byte) error {
 	switch b := blk.Block.(type) {
 	case *ethpb.GenericBeaconBlock_Gloas:
+		e, ok := envelope.(*ethpb.ExecutionPayloadEnvelope)
+		if !ok {
+			return fmt.Errorf("unexpected envelope type %T for a Gloas block", envelope)
+		}
 		blk.Block = &ethpb.GenericBeaconBlock_GloasContents{GloasContents: &ethpb.BeaconBlockContentsGloas{
 			Block:                    b.Gloas,
-			ExecutionPayloadEnvelope: envelope,
+			ExecutionPayloadEnvelope: e,
 			KzgProofs:                kzgProofs,
 			Blobs:                    blobs,
 		}}
 	case *ethpb.GenericBeaconBlock_Heze:
+		e, ok := envelope.(*ethpb.ExecutionPayloadEnvelopeHeze)
+		if !ok {
+			return fmt.Errorf("unexpected envelope type %T for a Heze block", envelope)
+		}
 		blk.Block = &ethpb.GenericBeaconBlock_HezeContents{HezeContents: &ethpb.BeaconBlockContentsHeze{
 			Block:                    b.Heze,
-			ExecutionPayloadEnvelope: envelope,
+			ExecutionPayloadEnvelope: e,
 			KzgProofs:                kzgProofs,
 			Blobs:                    blobs,
 		}}

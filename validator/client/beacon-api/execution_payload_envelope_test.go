@@ -63,7 +63,7 @@ func TestGetExecutionPayloadEnvelope_CachedHit(t *testing.T) {
 	full, err := client.getExecutionPayloadEnvelope(t.Context(), 100, bytesutil.ToBytes32(envelope.BeaconBlockRoot))
 	require.NoError(t, err)
 	require.NotNil(t, full)
-	assert.Equal(t, primitives.BuilderIndex(42), full.BuilderIndex)
+	assert.Equal(t, primitives.BuilderIndex(42), full.(*ethpb.ExecutionPayloadEnvelope).BuilderIndex)
 
 	// Peek must leave the entry in the cache so the publish path can read blob data.
 	cached, _, _ := client.envelopeCache.Peek(100)
@@ -113,7 +113,7 @@ func TestGetExecutionPayloadEnvelope_StatefulFetchesEnvelope(t *testing.T) {
 	full, err := client.getExecutionPayloadEnvelope(t.Context(), 100, root)
 	require.NoError(t, err)
 	require.NotNil(t, full)
-	assert.Equal(t, primitives.BuilderIndex(42), full.BuilderIndex)
+	assert.Equal(t, primitives.BuilderIndex(42), full.(*ethpb.ExecutionPayloadEnvelope).BuilderIndex)
 }
 
 // Stateful publish (local cache miss) sends the bare signed envelope with
@@ -223,7 +223,7 @@ func TestPublishExecutionPayloadEnvelope_StatelessSendsContents(t *testing.T) {
 
 	// Cache must be drained after publish.
 	cached, _, _ := client.envelopeCache.Peek(primitives.Slot(envelope.Payload.SlotNumber))
-	assert.Equal(t, (*ethpb.ExecutionPayloadEnvelope)(nil), cached)
+	assert.Equal(t, nil, cached)
 }
 
 func TestPublishExecutionPayloadEnvelope_Error(t *testing.T) {

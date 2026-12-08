@@ -111,6 +111,11 @@ func GossipTopicMappings(topic string, epoch primitives.Epoch) proto.Message {
 			return &ethpb.DataColumnSidecarGloas{}
 		}
 		return gossipMessage(topic)
+	case ExecutionPayloadEnvelopeTopicFormat:
+		if epoch >= params.BeaconConfig().HezeForkEpoch {
+			return &ethpb.SignedExecutionPayloadEnvelopeHeze{}
+		}
+		return gossipMessage(topic)
 	default:
 		return gossipMessage(topic)
 	}
@@ -172,6 +177,7 @@ func init() {
 	GossipTypeMapping[reflect.TypeFor[*ethpb.SignedAggregateAttestationAndProofGloas]()] = AggregateAndProofSubnetTopicFormat
 	GossipTypeMapping[reflect.TypeFor[*ethpb.LightClientOptimisticUpdateGloas]()] = LightClientOptimisticUpdateTopicFormat
 	GossipTypeMapping[reflect.TypeFor[*ethpb.LightClientFinalityUpdateGloas]()] = LightClientFinalityUpdateTopicFormat
+	GossipTypeMapping[reflect.TypeFor[*ethpb.SignedExecutionPayloadEnvelopeHeze]()] = ExecutionPayloadEnvelopeTopicFormat
 
 	// Specially handle Heze objects.
 	GossipTypeMapping[reflect.TypeFor[*ethpb.SignedBeaconBlockHeze]()] = BlockSubnetTopicFormat

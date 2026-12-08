@@ -23,10 +23,10 @@ func TestExecutionPayloadEnvelopeCache_Add(t *testing.T) {
 		cache.Add(11, envelopeForSlot(11), nil, nil)
 
 		got, _, _ := cache.Take(10)
-		assert.Equal(t, (*ethpb.ExecutionPayloadEnvelope)(nil), got)
+		assert.Equal(t, nil, got)
 		got, _, _ = cache.Take(11)
 		require.NotNil(t, got)
-		assert.Equal(t, primitives.Slot(11), got.Payload.SlotNumber)
+		assert.Equal(t, primitives.Slot(11), got.(*ethpb.ExecutionPayloadEnvelope).Payload.SlotNumber)
 	})
 
 	t.Run("keeps newer slot when adding for older slot", func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestExecutionPayloadEnvelopeCache_Peek(t *testing.T) {
 	t.Run("nil receiver returns nils", func(t *testing.T) {
 		var cache *ExecutionPayloadEnvelopeCache
 		got, _, _ := cache.Peek(1)
-		assert.Equal(t, (*ethpb.ExecutionPayloadEnvelope)(nil), got)
+		assert.Equal(t, nil, got)
 	})
 }
 
@@ -74,23 +74,23 @@ func TestExecutionPayloadEnvelopeCache_Take(t *testing.T) {
 
 		got, gotBlobs, gotProofs := cache.Take(10)
 		require.NotNil(t, got)
-		assert.Equal(t, primitives.Slot(10), got.Payload.SlotNumber)
+		assert.Equal(t, primitives.Slot(10), got.(*ethpb.ExecutionPayloadEnvelope).Payload.SlotNumber)
 		assert.DeepEqual(t, blobs, gotBlobs)
 		assert.DeepEqual(t, proofs, gotProofs)
 
 		got, _, _ = cache.Take(10)
-		assert.Equal(t, (*ethpb.ExecutionPayloadEnvelope)(nil), got)
+		assert.Equal(t, nil, got)
 	})
 
 	t.Run("missing slot returns nils", func(t *testing.T) {
 		cache := NewExecutionPayloadEnvelopeCache()
 		got, _, _ := cache.Take(42)
-		assert.Equal(t, (*ethpb.ExecutionPayloadEnvelope)(nil), got)
+		assert.Equal(t, nil, got)
 	})
 
 	t.Run("nil receiver returns nils", func(t *testing.T) {
 		var cache *ExecutionPayloadEnvelopeCache
 		got, _, _ := cache.Take(1)
-		assert.Equal(t, (*ethpb.ExecutionPayloadEnvelope)(nil), got)
+		assert.Equal(t, nil, got)
 	})
 }

@@ -14,7 +14,9 @@ import (
 	validatorpb "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1/validator-client"
 	"github.com/OffchainLabs/prysm/v7/runtime/version"
 	"github.com/OffchainLabs/prysm/v7/time/slots"
+	"github.com/OffchainLabs/prysm/v7/validator/client/iface"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 )
 
 // signExecutionPayloadEnvelope signs the execution payload envelope using the
@@ -25,8 +27,8 @@ func (v *validator) signExecutionPayloadEnvelope(
 	ctx context.Context,
 	pubKey [fieldparams.BLSPubkeyLength]byte,
 	slot primitives.Slot,
-	envelope *ethpb.ExecutionPayloadEnvelope,
-) (*ethpb.SignedExecutionPayloadEnvelope, error) {
+	envelope iface.ExecutionPayloadEnvelope,
+) (proto.Message, error) {
 	ctx, span := trace.StartSpan(ctx, "validator.signExecutionPayloadEnvelope")
 	defer span.End()
 
@@ -45,21 +47,30 @@ func (v *validator) signExecutionPayloadEnvelope(
 		return nil, errors.Wrap(err, "could not compute signing root")
 	}
 
-	sig, err := v.km.Sign(ctx, &validatorpb.SignRequest{
+	req := &validatorpb.SignRequest{
 		PublicKey:       pubKey[:],
 		SigningRoot:     signingRoot[:],
 		SignatureDomain: domain.SignatureDomain,
-		Object: &validatorpb.SignRequest_ExecutionPayloadEnvelope{
-			ExecutionPayloadEnvelope: envelope,
-		},
-		SigningSlot: slot,
-	})
+		SigningSlot:     slot,
+	}
+	switch e := envelope.(type) {
+	case *ethpb.ExecutionPayloadEnvelope:
+		req.Object = &validatorpb.SignRequest_ExecutionPayloadEnvelope{ExecutionPayloadEnvelope: e}
+	case *ethpb.ExecutionPayloadEnvelopeHeze:
+		req.Object = &validatorpb.SignRequest_ExecutionPayloadEnvelopeHeze{ExecutionPayloadEnvelopeHeze: e}
+	default:
+		return nil, errors.Errorf("unsupported execution payload envelope type %T", envelope)
+	}
+	sig, err := v.km.Sign(ctx, req)
 	if err != nil {
 		return nil, errors.Wrap(err, "could not sign execution payload envelope")
 	}
 
+	if e, ok := envelope.(*ethpb.ExecutionPayloadEnvelopeHeze); ok {
+		return &ethpb.SignedExecutionPayloadEnvelopeHeze{Message: e, Signature: sig.Marshal()}, nil
+	}
 	return &ethpb.SignedExecutionPayloadEnvelope{
-		Message:   envelope,
+		Message:   envelope.(*ethpb.ExecutionPayloadEnvelope),
 		Signature: sig.Marshal(),
 	}, nil
 }

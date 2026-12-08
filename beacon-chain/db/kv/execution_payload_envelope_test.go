@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/db/iface"
+	"github.com/OffchainLabs/prysm/v7/consensus-types/blocks"
+	"github.com/OffchainLabs/prysm/v7/consensus-types/interfaces"
 	"github.com/OffchainLabs/prysm/v7/consensus-types/primitives"
 	"github.com/OffchainLabs/prysm/v7/encoding/bytesutil"
 	enginev1 "github.com/OffchainLabs/prysm/v7/proto/engine/v1"
@@ -47,6 +49,27 @@ func testEnvelope(t *testing.T) *ethpb.SignedExecutionPayloadEnvelope {
 	}
 }
 
+func wrapEnvelope(t *testing.T, env *ethpb.SignedExecutionPayloadEnvelope) interfaces.ROSignedExecutionPayloadEnvelope {
+	t.Helper()
+	w, err := blocks.WrappedROSignedExecutionPayloadEnvelope(env)
+	require.NoError(t, err)
+	return w
+}
+
+func blindEnvelope(t *testing.T, env *ethpb.SignedExecutionPayloadEnvelope) interfaces.ROSignedBlindedExecutionPayloadEnvelope {
+	t.Helper()
+	b, err := blocks.BlindEnvelope(wrapEnvelope(t, env))
+	require.NoError(t, err)
+	return b
+}
+
+func blindedProto(t *testing.T, env interfaces.ROSignedBlindedExecutionPayloadEnvelope) *ethpb.SignedBlindedExecutionPayloadEnvelope {
+	t.Helper()
+	pb, ok := env.Proto().(*ethpb.SignedBlindedExecutionPayloadEnvelope)
+	require.Equal(t, true, ok)
+	return pb
+}
+
 func TestStore_SaveAndRetrieveExecutionPayloadEnvelope(t *testing.T) {
 	db := setupDB(t)
 	ctx := context.Background()
@@ -59,14 +82,15 @@ func TestStore_SaveAndRetrieveExecutionPayloadEnvelope(t *testing.T) {
 	assert.Equal(t, false, db.HasExecutionPayloadEnvelope(ctx, blockRoot))
 
 	// Save (always blinds internally).
-	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, env))
+	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, wrapEnvelope(t, env)))
 
 	// Should exist now.
 	assert.Equal(t, true, db.HasExecutionPayloadEnvelope(ctx, blockRoot))
 
 	// Load and verify it's blinded.
-	loaded, err := db.ExecutionPayloadEnvelope(ctx, blockRoot)
+	loadedEnv, err := db.ExecutionPayloadEnvelope(ctx, blockRoot)
 	require.NoError(t, err)
+	loaded := blindedProto(t, loadedEnv)
 
 	// Verify metadata is preserved.
 	assert.Equal(t, primitives.Slot(env.Message.Payload.SlotNumber), loaded.Message.Slot)
@@ -85,7 +109,7 @@ func TestStore_DeleteExecutionPayloadEnvelope(t *testing.T) {
 	env := testEnvelope(t)
 	blockRoot := bytesutil.ToBytes32(env.Message.BeaconBlockRoot)
 
-	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, env))
+	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, wrapEnvelope(t, env)))
 	assert.Equal(t, true, db.HasExecutionPayloadEnvelope(ctx, blockRoot))
 
 	require.NoError(t, db.DeleteExecutionPayloadEnvelope(ctx, blockRoot))
@@ -116,11 +140,12 @@ func TestStore_ExecutionPayloadEnvelopeByBlockHash(t *testing.T) {
 	blockHash := bytesutil.ToBytes32(env.Message.Payload.BlockHash)
 
 	// Save envelope — should populate both primary and BlockHash index.
-	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, env))
+	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, wrapEnvelope(t, env)))
 
 	// Look up by block hash.
-	loaded, err := db.ExecutionPayloadEnvelopeByBlockHash(ctx, blockHash)
+	loadedEnv, err := db.ExecutionPayloadEnvelopeByBlockHash(ctx, blockHash)
 	require.NoError(t, err)
+	loaded := blindedProto(t, loadedEnv)
 	assert.Equal(t, primitives.Slot(env.Message.Payload.SlotNumber), loaded.Message.Slot)
 	assert.DeepEqual(t, env.Message.Payload.BlockHash, loaded.Message.BlockHash)
 	assert.Equal(t, true, bytes.Equal(env.Message.Payload.ParentHash, loaded.Message.ParentBlockHash))
@@ -142,7 +167,7 @@ func TestStore_DeleteExecutionPayloadEnvelope_CleansBlockHashIndex(t *testing.T)
 	blockRoot := bytesutil.ToBytes32(env.Message.BeaconBlockRoot)
 	blockHash := bytesutil.ToBytes32(env.Message.Payload.BlockHash)
 
-	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, env))
+	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, wrapEnvelope(t, env)))
 
 	// Verify BlockHash lookup works before delete.
 	_, err := db.ExecutionPayloadEnvelopeByBlockHash(ctx, blockHash)
@@ -158,7 +183,7 @@ func TestStore_DeleteExecutionPayloadEnvelope_CleansBlockHashIndex(t *testing.T)
 func TestBlindEnvelope_PreservesBlockHash(t *testing.T) {
 	env := testEnvelope(t)
 
-	blinded := BlindEnvelope(env)
+	blinded := blindedProto(t, blindEnvelope(t, env))
 
 	// Should contain the block hash from the payload, not a hash tree root.
 	assert.DeepEqual(t, env.Message.Payload.BlockHash, blinded.Message.BlockHash)
@@ -175,33 +200,35 @@ func TestStore_SaveBlindedExecutionPayloadEnvelope_Outcomes(t *testing.T) {
 	db := setupDB(t)
 	ctx := context.Background()
 	env := testEnvelope(t)
-	blinded := BlindEnvelope(env)
+	blindedEnv := blindEnvelope(t, env)
+	blinded := blindedProto(t, blindedEnv)
 	blockRoot := bytesutil.ToBytes32(env.Message.BeaconBlockRoot)
 	blockHash := bytesutil.ToBytes32(env.Message.Payload.BlockHash)
 
 	// First save inserts and writes both the primary entry and the block hash index.
-	outcome, err := db.SaveBlindedExecutionPayloadEnvelope(ctx, blinded)
+	outcome, err := db.SaveBlindedExecutionPayloadEnvelope(ctx, blindedEnv)
 	require.NoError(t, err)
 	require.Equal(t, iface.EnvelopeSaveInserted, outcome)
 	require.Equal(t, true, db.HasExecutionPayloadEnvelope(ctx, blockRoot))
 	byHash, err := db.ExecutionPayloadEnvelopeByBlockHash(ctx, blockHash)
 	require.NoError(t, err)
-	require.DeepEqual(t, blinded.Message.BlockHash, byHash.Message.BlockHash)
+	require.DeepEqual(t, blinded.Message.BlockHash, blindedProto(t, byHash).Message.BlockHash)
 
 	// Saving the identical envelope again is a no-op.
-	outcome, err = db.SaveBlindedExecutionPayloadEnvelope(ctx, blinded)
+	outcome, err = db.SaveBlindedExecutionPayloadEnvelope(ctx, blindedEnv)
 	require.NoError(t, err)
 	require.Equal(t, iface.EnvelopeSaveByteIdentical, outcome)
 
 	// A differing envelope for the same block root reports a conflict and keeps the original.
-	conflicting := BlindEnvelope(testEnvelope(t))
-	conflicting.Message.BuilderIndex++
+	conflictingEnv := testEnvelope(t)
+	conflictingEnv.Message.BuilderIndex++
+	conflicting := blindEnvelope(t, conflictingEnv)
 	outcome, err = db.SaveBlindedExecutionPayloadEnvelope(ctx, conflicting)
 	require.NoError(t, err)
 	require.Equal(t, iface.EnvelopeSaveConflict, outcome)
 	stored, err := db.ExecutionPayloadEnvelope(ctx, blockRoot)
 	require.NoError(t, err)
-	require.Equal(t, blinded.Message.BuilderIndex, stored.Message.BuilderIndex)
+	require.Equal(t, blinded.Message.BuilderIndex, blindedProto(t, stored).Message.BuilderIndex)
 
 	// A failed save never reports an outcome that reads as success.
 	outcome, err = db.SaveBlindedExecutionPayloadEnvelope(ctx, nil)
@@ -216,8 +243,8 @@ func TestStore_SaveBlindedExecutionPayloadEnvelope_MatchesFullSavePath(t *testin
 	blockRoot := bytesutil.ToBytes32(env.Message.BeaconBlockRoot)
 
 	// Blinding and saving must be byte-identical to the full-envelope save path.
-	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, env))
-	outcome, err := db.SaveBlindedExecutionPayloadEnvelope(ctx, BlindEnvelope(env))
+	require.NoError(t, db.SaveExecutionPayloadEnvelope(ctx, wrapEnvelope(t, env)))
+	outcome, err := db.SaveBlindedExecutionPayloadEnvelope(ctx, blindEnvelope(t, env))
 	require.NoError(t, err)
 	require.Equal(t, iface.EnvelopeSaveByteIdentical, outcome)
 	require.Equal(t, true, db.HasExecutionPayloadEnvelope(ctx, blockRoot))

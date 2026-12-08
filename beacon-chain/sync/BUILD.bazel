@@ -192,6 +192,7 @@ go_test(
         "data_column_assignment_test.go",
         "data_column_sidecars_test.go",
         "data_columns_reconstruct_test.go",
+        "decode_pubsub_heze_test.go",
         "decode_pubsub_test.go",
         "error_test.go",
         "fork_watcher_test.go",

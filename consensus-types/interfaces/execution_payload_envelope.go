@@ -15,10 +15,25 @@ type ROSignedExecutionPayloadEnvelope interface {
 	Proto() proto.Message
 }
 
+type ROSignedBlindedExecutionPayloadEnvelope interface {
+	Envelope() (ROBlindedExecutionPayloadEnvelope, error)
+	Signature() [field_params.BLSSignatureLength]byte
+	IsNil() bool
+	Proto() proto.Message
+}
+
 // ROBlindedExecutionPayloadEnvelope contains the fields common to both
 // full and blinded execution payload envelopes.
 type ROBlindedExecutionPayloadEnvelope interface {
+	// A Heze envelope returns its five Gloas lists here, the PQ lists are dropped.
 	ExecutionRequests() *enginev1.ExecutionRequestsGloas
+	// A Gloas envelope returns its five lists with empty PQ lists.
+	ExecutionRequestsHeze() *enginev1.ExecutionRequestsHeze
+	// Root and requester are over the envelope's own fork type.
+	ExecutionRequestsRoot() ([32]byte, error)
+	ExecutionRequester() enginev1.ExecutionRequester
+	Version() int
+	ParentBlockHash() [field_params.RootLength]byte
 	BuilderIndex() primitives.BuilderIndex
 	BeaconBlockRoot() [field_params.RootLength]byte
 	ParentBeaconBlockRoot() [field_params.RootLength]byte

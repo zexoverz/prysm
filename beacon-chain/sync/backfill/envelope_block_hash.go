@@ -1,6 +1,7 @@
 package backfill
 
 import (
+	"github.com/OffchainLabs/prysm/v7/consensus-types/interfaces"
 	"github.com/OffchainLabs/prysm/v7/encoding/bytesutil"
 	enginev1 "github.com/OffchainLabs/prysm/v7/proto/engine/v1"
 	"github.com/ethereum/go-ethereum/beacon/engine"
@@ -14,7 +15,7 @@ import (
 // executionBlockHashGloas derives the execution block hash from the envelope's payload contents
 // via geth's own payload-to-block conversion. Equality with bid.block_hash proves the peer served
 // the exact payload the bid committed to, without any EL involvement.
-func executionBlockHashGloas(p *enginev1.ExecutionPayloadGloas, requests *enginev1.ExecutionRequestsGloas, parentBeaconBlockRoot [32]byte) ([32]byte, error) {
+func executionBlockHashGloas(p *enginev1.ExecutionPayloadGloas, requests enginev1.ExecutionRequester, parentBeaconBlockRoot [32]byte) ([32]byte, error) {
 	if p == nil {
 		return [32]byte{}, errors.New("nil execution payload")
 	}
@@ -80,4 +81,16 @@ func executionBlockHashGloas(p *enginev1.ExecutionPayloadGloas, requests *engine
 		return [32]byte{}, errors.Wrap(err, "executable data to block")
 	}
 	return [32]byte(blk.Hash()), nil
+}
+
+func envelopeExecutionBlockHash(m interfaces.ROExecutionPayloadEnvelope, parentBeaconBlockRoot [32]byte) ([32]byte, error) {
+	ex, err := m.Execution()
+	if err != nil {
+		return [32]byte{}, err
+	}
+	p, ok := ex.Proto().(*enginev1.ExecutionPayloadGloas)
+	if !ok {
+		return [32]byte{}, errors.Errorf("unexpected execution payload type %T", ex.Proto())
+	}
+	return executionBlockHashGloas(p, m.ExecutionRequester(), parentBeaconBlockRoot)
 }

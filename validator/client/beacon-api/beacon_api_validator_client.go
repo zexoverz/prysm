@@ -16,6 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/golang/protobuf/ptypes/empty"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 )
 
 type beaconApiValidatorClient struct {
@@ -421,16 +422,16 @@ func (*beaconApiValidatorClient) ConnectionGeneration() uint64 {
 
 // Gloas Fork Methods
 
-func (c *beaconApiValidatorClient) GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (*ethpb.ExecutionPayloadEnvelope, error) {
+func (c *beaconApiValidatorClient) GetExecutionPayloadEnvelope(ctx context.Context, slot primitives.Slot, beaconBlockRoot [32]byte) (iface.ExecutionPayloadEnvelope, error) {
 	ctx, span := trace.StartSpan(ctx, "beacon-api.GetExecutionPayloadEnvelope")
 	defer span.End()
 
-	return wrapInMetrics[*ethpb.ExecutionPayloadEnvelope]("GetExecutionPayloadEnvelope", func() (*ethpb.ExecutionPayloadEnvelope, error) {
+	return wrapInMetrics[iface.ExecutionPayloadEnvelope]("GetExecutionPayloadEnvelope", func() (iface.ExecutionPayloadEnvelope, error) {
 		return c.getExecutionPayloadEnvelope(ctx, slot, beaconBlockRoot)
 	})
 }
 
-func (c *beaconApiValidatorClient) PublishExecutionPayloadEnvelope(ctx context.Context, in *ethpb.SignedExecutionPayloadEnvelope) (*empty.Empty, error) {
+func (c *beaconApiValidatorClient) PublishExecutionPayloadEnvelope(ctx context.Context, in proto.Message) (*empty.Empty, error) {
 	ctx, span := trace.StartSpan(ctx, "beacon-api.PublishExecutionPayloadEnvelope")
 	defer span.End()
 

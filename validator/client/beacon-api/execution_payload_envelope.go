@@ -13,9 +13,11 @@ import (
 	"github.com/OffchainLabs/prysm/v7/encoding/bytesutil"
 	ethpb "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1"
 	"github.com/OffchainLabs/prysm/v7/runtime/version"
+	"github.com/OffchainLabs/prysm/v7/validator/client/iface"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/golang/protobuf/ptypes/empty"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 )
 
 // getExecutionPayloadEnvelope returns the envelope to sign for self-build: the locally cached one
@@ -24,9 +26,9 @@ func (c *beaconApiValidatorClient) getExecutionPayloadEnvelope(
 	ctx context.Context,
 	slot primitives.Slot,
 	beaconBlockRoot [32]byte,
-) (*ethpb.ExecutionPayloadEnvelope, error) {
+) (iface.ExecutionPayloadEnvelope, error) {
 	if envelope, _, _ := c.envelopeCache.Peek(slot); envelope != nil {
-		if bytesutil.ToBytes32(envelope.BeaconBlockRoot) != beaconBlockRoot {
+		if bytesutil.ToBytes32(envelope.GetBeaconBlockRoot()) != beaconBlockRoot {
 			return nil, errors.New("cached execution payload envelope beacon_block_root does not match requested block")
 		}
 		return envelope, nil
@@ -36,6 +38,9 @@ func (c *beaconApiValidatorClient) getExecutionPayloadEnvelope(
 	body, header, err := c.handler.GetSSZ(ctx, endpoint)
 	if err != nil {
 		return nil, errors.Wrap(err, "could not get execution payload envelope")
+	}
+	if header.Get(api.VersionHeader) == version.String(version.Heze) {
+		return decodeExecutionPayloadEnvelopeHeze(body, header)
 	}
 	if strings.Contains(header.Get("Content-Type"), api.OctetStreamMediaType) {
 		envelope := &ethpb.ExecutionPayloadEnvelope{}
@@ -62,9 +67,15 @@ func (c *beaconApiValidatorClient) getExecutionPayloadEnvelope(
 // otherwise the bare signed envelope (stateful; the BN attaches its cached blobs and proofs).
 func (c *beaconApiValidatorClient) publishExecutionPayloadEnvelope(
 	ctx context.Context,
-	envelope *ethpb.SignedExecutionPayloadEnvelope,
+	signed proto.Message,
 ) (*empty.Empty, error) {
-	const endpoint = "/eth/v1/beacon/execution_payload_envelopes"
+	if heze, ok := signed.(*ethpb.SignedExecutionPayloadEnvelopeHeze); ok {
+		return c.publishExecutionPayloadEnvelopeHeze(ctx, heze)
+	}
+	envelope, ok := signed.(*ethpb.SignedExecutionPayloadEnvelope)
+	if !ok {
+		return nil, errors.Errorf("unsupported signed execution payload envelope type %T", signed)
+	}
 	if envelope == nil || envelope.Message == nil || envelope.Message.Payload == nil {
 		return nil, errors.New("nil signed envelope or payload")
 	}
@@ -79,7 +90,7 @@ func (c *beaconApiValidatorClient) publishExecutionPayloadEnvelope(
 			}
 			return json.Marshal(j)
 		}
-		if err := c.handler.PostSSZWithFallback(ctx, endpoint, envelopeHeaders(false), envelope.MarshalSSZ, jsonFn); err != nil {
+		if err := c.handler.PostSSZWithFallback(ctx, envelopesEndpoint, envelopeHeaders(false), envelope.MarshalSSZ, jsonFn); err != nil {
 			return nil, errors.Wrap(err, "could not publish execution payload envelope")
 		}
 		return &empty.Empty{}, nil
@@ -97,11 +108,13 @@ func (c *beaconApiValidatorClient) publishExecutionPayloadEnvelope(
 		}
 		return json.Marshal(j)
 	}
-	if err := c.handler.PostSSZWithFallback(ctx, endpoint, envelopeHeaders(true), contents.MarshalSSZ, jsonFn); err != nil {
+	if err := c.handler.PostSSZWithFallback(ctx, envelopesEndpoint, envelopeHeaders(true), contents.MarshalSSZ, jsonFn); err != nil {
 		return nil, errors.Wrap(err, "could not publish execution payload envelope contents")
 	}
 	return &empty.Empty{}, nil
 }
+
+const envelopesEndpoint = "/eth/v1/beacon/execution_payload_envelopes"
 
 func envelopeHeaders(blobDataIncluded bool) map[string]string {
 	return map[string]string{

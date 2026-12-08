@@ -280,7 +280,7 @@ func TestBeaconBlock(t *testing.T) {
 		Block: &eth.GenericBeaconBlock_HezeContents{
 			HezeContents: &eth.BeaconBlockContentsHeze{
 				Block: hezeBlock,
-				ExecutionPayloadEnvelope: &eth.ExecutionPayloadEnvelope{
+				ExecutionPayloadEnvelope: &eth.ExecutionPayloadEnvelopeHeze{
 					Payload:         &enginev1.ExecutionPayloadGloas{SlotNumber: slot},
 					BeaconBlockRoot: blockRoot[:],
 				},
@@ -309,7 +309,7 @@ func TestBeaconBlock(t *testing.T) {
 				// The publisher's envelope + blobs were cached under the request slot.
 				cachedEnv, blobs, proofs := vc.envelopeCache.Peek(slot)
 				require.NotNil(t, cachedEnv)
-				require.Equal(t, slot, cachedEnv.Payload.SlotNumber)
+				require.Equal(t, slot, cachedEnv.(*eth.ExecutionPayloadEnvelope).Payload.SlotNumber)
 				require.Equal(t, 1, len(blobs))
 				require.Equal(t, 1, len(proofs))
 			},
@@ -325,7 +325,7 @@ func TestBeaconBlock(t *testing.T) {
 				require.Equal(t, hezeBlock, heze.Heze)
 				cachedEnv, blobs, proofs := vc.envelopeCache.Peek(slot)
 				require.NotNil(t, cachedEnv)
-				require.Equal(t, slot, cachedEnv.Payload.SlotNumber)
+				require.Equal(t, slot, cachedEnv.(*eth.ExecutionPayloadEnvelopeHeze).Payload.SlotNumber)
 				require.Equal(t, 1, len(blobs))
 				require.Equal(t, 1, len(proofs))
 			},

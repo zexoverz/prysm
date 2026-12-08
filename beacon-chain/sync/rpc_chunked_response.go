@@ -3,6 +3,7 @@ package sync
 import (
 	"bytes"
 
+	"github.com/OffchainLabs/methodical-ssz/ssz"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/blockchain"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/p2p"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/p2p/encoder"
@@ -10,8 +11,6 @@ import (
 	"github.com/OffchainLabs/prysm/v7/config/params"
 	"github.com/OffchainLabs/prysm/v7/consensus-types/blocks"
 	"github.com/OffchainLabs/prysm/v7/consensus-types/interfaces"
-	"github.com/OffchainLabs/prysm/v7/consensus-types/primitives"
-	ethpb "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1"
 	"github.com/OffchainLabs/prysm/v7/time/slots"
 	libp2pcore "github.com/libp2p/go-libp2p/core"
 	"github.com/pkg/errors"
@@ -184,15 +183,23 @@ func WriteLightClientFinalityUpdateChunk(stream libp2pcore.Stream, tor blockchai
 
 // WriteExecutionPayloadEnvelopeChunk writes execution payload envelope chunk object to stream.
 // response_chunk  ::= <result> | <context-bytes> | <encoding-dependent-header> | <encoded-payload>
-func WriteExecutionPayloadEnvelopeChunk(stream libp2pcore.Stream, encoding encoder.NetworkEncoding, envelope *ethpb.SignedExecutionPayloadEnvelope) error {
+func WriteExecutionPayloadEnvelopeChunk(stream libp2pcore.Stream, encoding encoder.NetworkEncoding, envelope interfaces.ROSignedExecutionPayloadEnvelope) error {
+	msg, err := envelope.Envelope()
+	if err != nil {
+		return err
+	}
+	enc, ok := envelope.Proto().(ssz.Marshaler)
+	if !ok {
+		return errors.Errorf("execution payload envelope %T is not an SSZ marshaler", envelope.Proto())
+	}
 	if _, err := stream.Write([]byte{responseCodeSuccess}); err != nil {
 		return err
 	}
-	ctxBytes := params.ForkDigest(slots.ToEpoch(primitives.Slot(envelope.Message.Payload.SlotNumber)))
+	ctxBytes := params.ForkDigest(slots.ToEpoch(msg.Slot()))
 	if err := writeContextToStream(ctxBytes[:], stream); err != nil {
 		return err
 	}
-	_, err := encoding.EncodeWithMaxLength(stream, envelope)
+	_, err = encoding.EncodeWithMaxLength(stream, enc)
 	return err
 }
 

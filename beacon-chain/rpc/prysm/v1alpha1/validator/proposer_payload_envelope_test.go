@@ -67,11 +67,11 @@ func TestStoreExecutionPayloadEnvelope(t *testing.T) {
 	vs := &Server{ExecutionPayloadEnvelopeCache: cache.NewExecutionPayloadEnvelopeCache()}
 	envelope, err := vs.storeExecutionPayloadEnvelope(sBlk, local)
 	require.NoError(t, err)
-	require.Equal(t, sBlk.Block().Slot(), envelope.Payload.SlotNumber)
+	require.Equal(t, sBlk.Block().Slot(), envelope.GetPayload().SlotNumber)
 
 	contents, ok := vs.ExecutionPayloadEnvelopeCache.Contents()
 	require.Equal(t, true, ok)
-	require.Equal(t, sBlk.Block().Slot(), contents.Envelope.Payload.SlotNumber)
+	require.Equal(t, sBlk.Block().Slot(), contents.Envelope.GetPayload().SlotNumber)
 }
 
 func TestExtractExecutionPayloadGloas(t *testing.T) {

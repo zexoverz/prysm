@@ -8,6 +8,7 @@ import (
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/p2p"
 	p2ptypes "github.com/OffchainLabs/prysm/v7/beacon-chain/p2p/types"
 	"github.com/OffchainLabs/prysm/v7/config/params"
+	"github.com/OffchainLabs/prysm/v7/consensus-types/blocks"
 	"github.com/OffchainLabs/prysm/v7/consensus-types/interfaces"
 	"github.com/OffchainLabs/prysm/v7/consensus-types/primitives"
 	"github.com/OffchainLabs/prysm/v7/encoding/bytesutil"
@@ -108,7 +109,7 @@ func (s *Service) streamCanonicalEnvelopes(ctx context.Context, rp rangeParams, 
 	}
 
 	type collectedEnvelope struct {
-		env       *pb.SignedBlindedExecutionPayloadEnvelope
+		env       interfaces.ROSignedBlindedExecutionPayloadEnvelope
 		blockHash [32]byte
 	}
 
@@ -147,7 +148,12 @@ func (s *Service) streamCanonicalEnvelopes(ctx context.Context, rp rangeParams, 
 			break
 		}
 
-		if blindedEnv.Message.Slot < rp.start {
+		blindedMsg, err := blindedEnv.Envelope()
+		if err != nil {
+			log.WithError(err).WithField("blockHash", bytesutil.Trunc(blockHash[:])).Debug("Could not read execution payload envelope")
+			break
+		}
+		if blindedMsg.Slot() < rp.start {
 			break
 		}
 
@@ -159,7 +165,7 @@ func (s *Service) streamCanonicalEnvelopes(ctx context.Context, rp rangeParams, 
 			break
 		}
 
-		blockHash = bytesutil.ToBytes32(blindedEnv.Message.ParentBlockHash)
+		blockHash = blindedMsg.ParentBlockHash()
 	}
 
 	if len(collected) == 0 {
@@ -185,15 +191,10 @@ func (s *Service) streamCanonicalEnvelopes(ctx context.Context, rp rangeParams, 
 			s.writeErrorResponseToStream(responseCodeServerError, p2ptypes.ErrGeneric.Error(), stream)
 			return errors.Errorf("missing reconstructed payload for block hash %#x", c.blockHash)
 		}
-		fullEnv := &pb.SignedExecutionPayloadEnvelope{
-			Message: &pb.ExecutionPayloadEnvelope{
-				Payload:               payload,
-				ExecutionRequests:     c.env.Message.ExecutionRequests,
-				BuilderIndex:          c.env.Message.BuilderIndex,
-				BeaconBlockRoot:       c.env.Message.BeaconBlockRoot,
-				ParentBeaconBlockRoot: c.env.Message.ParentBeaconBlockRoot,
-			},
-			Signature: c.env.Signature,
+		fullEnv, err := blocks.UnblindEnvelope(c.env, payload)
+		if err != nil {
+			s.writeErrorResponseToStream(responseCodeServerError, p2ptypes.ErrGeneric.Error(), stream)
+			return errors.Wrap(err, "could not rebuild execution payload envelope")
 		}
 
 		SetStreamWriteDeadline(stream, defaultWriteDuration)

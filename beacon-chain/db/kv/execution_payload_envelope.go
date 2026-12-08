@@ -5,8 +5,8 @@ import (
 	"context"
 
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/db/iface"
-	"github.com/OffchainLabs/prysm/v7/consensus-types/primitives"
-	"github.com/OffchainLabs/prysm/v7/encoding/bytesutil"
+	"github.com/OffchainLabs/prysm/v7/consensus-types/blocks"
+	"github.com/OffchainLabs/prysm/v7/consensus-types/interfaces"
 	"github.com/OffchainLabs/prysm/v7/monitoring/tracing/trace"
 	ethpb "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1"
 	"github.com/golang/snappy"
@@ -20,22 +20,28 @@ import (
 // engine_getPayloadBodiesByHash.
 // A secondary index from BlockHash → BeaconBlockRoot is maintained so that
 // envelopes can be looked up by execution block hash.
-func (s *Store) SaveExecutionPayloadEnvelope(ctx context.Context, env *ethpb.SignedExecutionPayloadEnvelope) error {
+func (s *Store) SaveExecutionPayloadEnvelope(ctx context.Context, env interfaces.ROSignedExecutionPayloadEnvelope) error {
 	_, span := trace.StartSpan(ctx, "BeaconDB.SaveExecutionPayloadEnvelope")
 	defer span.End()
 
-	if env == nil || env.Message == nil || env.Message.Payload == nil {
+	if env == nil || env.IsNil() {
 		return errors.New("cannot save nil execution payload envelope")
 	}
-
-	blockRoot := bytesutil.ToBytes32(env.Message.BeaconBlockRoot)
-	blockHash := bytesutil.ToBytes32(env.Message.Payload.BlockHash)
-	blinded := BlindEnvelope(env)
-
-	enc, err := encodeBlindedEnvelope(blinded)
+	blinded, err := blocks.BlindEnvelope(env)
 	if err != nil {
 		return err
 	}
+	msg, err := blinded.Envelope()
+	if err != nil {
+		return err
+	}
+	blockRoot := msg.BeaconBlockRoot()
+	blockHash := msg.BlockHash()
+	sszBytes, err := marshalBlindedEnvelope(blinded)
+	if err != nil {
+		return err
+	}
+	enc := snappy.Encode(nil, sszBytes)
 
 	return s.db.Update(func(tx *bolt.Tx) error {
 		if err := tx.Bucket(executionPayloadEnvelopesBucket).Put(blockRoot[:], enc); err != nil {
@@ -49,19 +55,22 @@ func (s *Store) SaveExecutionPayloadEnvelope(ctx context.Context, env *ethpb.Sig
 // performing the same primary and block-hash-index writes as SaveExecutionPayloadEnvelope.
 // If an envelope is already stored for the same beacon block root, the existing entry is never
 // overwritten: a byte-identical save is a no-op and a differing one reports a conflict.
-func (s *Store) SaveBlindedExecutionPayloadEnvelope(ctx context.Context, env *ethpb.SignedBlindedExecutionPayloadEnvelope) (iface.EnvelopeSaveOutcome, error) {
+func (s *Store) SaveBlindedExecutionPayloadEnvelope(ctx context.Context, env interfaces.ROSignedBlindedExecutionPayloadEnvelope) (iface.EnvelopeSaveOutcome, error) {
 	_, span := trace.StartSpan(ctx, "BeaconDB.SaveBlindedExecutionPayloadEnvelope")
 	defer span.End()
 
-	if env == nil || env.Message == nil {
+	if env == nil || env.IsNil() {
 		return iface.EnvelopeSaveUnknown, errors.New("cannot save nil blinded execution payload envelope")
 	}
-
-	blockRoot := bytesutil.ToBytes32(env.Message.BeaconBlockRoot)
-	blockHash := bytesutil.ToBytes32(env.Message.BlockHash)
-	sszBytes, err := env.MarshalSSZ()
+	msg, err := env.Envelope()
 	if err != nil {
-		return iface.EnvelopeSaveUnknown, errors.Wrap(err, "could not marshal blinded envelope")
+		return iface.EnvelopeSaveUnknown, err
+	}
+	blockRoot := msg.BeaconBlockRoot()
+	blockHash := msg.BlockHash()
+	sszBytes, err := marshalBlindedEnvelope(env)
+	if err != nil {
+		return iface.EnvelopeSaveUnknown, err
 	}
 
 	outcome := iface.EnvelopeSaveUnknown
@@ -98,7 +107,7 @@ func (s *Store) SaveBlindedExecutionPayloadEnvelope(ctx context.Context, env *et
 }
 
 // ExecutionPayloadEnvelope retrieves the blinded signed execution payload envelope by beacon block root.
-func (s *Store) ExecutionPayloadEnvelope(ctx context.Context, blockRoot [32]byte) (*ethpb.SignedBlindedExecutionPayloadEnvelope, error) {
+func (s *Store) ExecutionPayloadEnvelope(ctx context.Context, blockRoot [32]byte) (interfaces.ROSignedBlindedExecutionPayloadEnvelope, error) {
 	_, span := trace.StartSpan(ctx, "BeaconDB.ExecutionPayloadEnvelope")
 	defer span.End()
 
@@ -119,7 +128,7 @@ func (s *Store) ExecutionPayloadEnvelope(ctx context.Context, blockRoot [32]byte
 // ExecutionPayloadEnvelopeByBlockHash retrieves the blinded signed execution payload envelope
 // by execution block hash. It uses the secondary BlockHash → BeaconBlockRoot index and then
 // fetches the envelope from the primary bucket.
-func (s *Store) ExecutionPayloadEnvelopeByBlockHash(ctx context.Context, blockHash [32]byte) (*ethpb.SignedBlindedExecutionPayloadEnvelope, error) {
+func (s *Store) ExecutionPayloadEnvelopeByBlockHash(ctx context.Context, blockHash [32]byte) (interfaces.ROSignedBlindedExecutionPayloadEnvelope, error) {
 	_, span := trace.StartSpan(ctx, "BeaconDB.ExecutionPayloadEnvelopeByBlockHash")
 	defer span.End()
 
@@ -167,11 +176,12 @@ func (s *Store) DeleteExecutionPayloadEnvelope(ctx context.Context, blockRoot [3
 		// Read the existing entry to find the BlockHash for index cleanup.
 		enc := bkt.Get(blockRoot[:])
 		if enc != nil {
-			blinded, err := decodeBlindedEnvelope(enc)
-			if err == nil && blinded.Message != nil {
-				blockHash := bytesutil.ToBytes32(blinded.Message.BlockHash)
-				if err := tx.Bucket(executionPayloadEnvelopeBlockHashBucket).Delete(blockHash[:]); err != nil {
-					return err
+			if blinded, err := decodeBlindedEnvelope(enc); err == nil {
+				if msg, err := blinded.Envelope(); err == nil {
+					blockHash := msg.BlockHash()
+					if err := tx.Bucket(executionPayloadEnvelopeBlockHashBucket).Delete(blockHash[:]); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -179,42 +189,35 @@ func (s *Store) DeleteExecutionPayloadEnvelope(ctx context.Context, blockRoot [3
 	})
 }
 
-// BlindEnvelope converts a full signed envelope to its blinded form by replacing
-// the execution payload with its block hash. This avoids computing the expensive
-// payload hash tree root on the critical path.
-func BlindEnvelope(env *ethpb.SignedExecutionPayloadEnvelope) *ethpb.SignedBlindedExecutionPayloadEnvelope {
-	return &ethpb.SignedBlindedExecutionPayloadEnvelope{
-		Message: &ethpb.BlindedExecutionPayloadEnvelope{
-			BlockHash:             env.Message.Payload.BlockHash,
-			ExecutionRequests:     env.Message.ExecutionRequests,
-			BuilderIndex:          env.Message.BuilderIndex,
-			BeaconBlockRoot:       env.Message.BeaconBlockRoot,
-			Slot:                  primitives.Slot(env.Message.Payload.SlotNumber),
-			ParentBlockHash:       env.Message.Payload.ParentHash,
-			ParentBeaconBlockRoot: env.Message.ParentBeaconBlockRoot,
-		},
-		Signature: env.Signature,
+// A Heze envelope is stored as hezeKey plus SSZ, a Gloas envelope as bare SSZ.
+func marshalBlindedEnvelope(env interfaces.ROSignedBlindedExecutionPayloadEnvelope) ([]byte, error) {
+	switch e := env.Proto().(type) {
+	case *ethpb.SignedBlindedExecutionPayloadEnvelope:
+		b, err := e.MarshalSSZ()
+		return b, errors.Wrap(err, "could not marshal blinded envelope")
+	case *ethpb.SignedBlindedExecutionPayloadEnvelopeHeze:
+		b, err := e.MarshalSSZTo(bytes.Clone(hezeKey))
+		return b, errors.Wrap(err, "could not marshal blinded envelope")
+	default:
+		return nil, errors.Errorf("unsupported blinded envelope type %T", e)
 	}
 }
 
-// encodeBlindedEnvelope SSZ-encodes and snappy-compresses a blinded envelope for storage.
-func encodeBlindedEnvelope(env *ethpb.SignedBlindedExecutionPayloadEnvelope) ([]byte, error) {
-	sszBytes, err := env.MarshalSSZ()
-	if err != nil {
-		return nil, errors.Wrap(err, "could not marshal blinded envelope")
-	}
-	return snappy.Encode(nil, sszBytes), nil
-}
-
-// decodeBlindedEnvelope snappy-decompresses and SSZ-decodes a blinded envelope from storage.
-func decodeBlindedEnvelope(enc []byte) (*ethpb.SignedBlindedExecutionPayloadEnvelope, error) {
+func decodeBlindedEnvelope(enc []byte) (interfaces.ROSignedBlindedExecutionPayloadEnvelope, error) {
 	dec, err := snappy.Decode(nil, enc)
 	if err != nil {
 		return nil, errors.Wrap(err, "could not snappy decode envelope")
+	}
+	if bytes.HasPrefix(dec, hezeKey) {
+		blinded := &ethpb.SignedBlindedExecutionPayloadEnvelopeHeze{}
+		if err := blinded.UnmarshalSSZ(dec[len(hezeKey):]); err != nil {
+			return nil, errors.Wrap(err, "could not unmarshal blinded envelope")
+		}
+		return blocks.WrappedROSignedBlindedExecutionPayloadEnvelopeHeze(blinded)
 	}
 	blinded := &ethpb.SignedBlindedExecutionPayloadEnvelope{}
 	if err := blinded.UnmarshalSSZ(dec); err != nil {
 		return nil, errors.Wrap(err, "could not unmarshal blinded envelope")
 	}
-	return blinded, nil
+	return blocks.WrappedROSignedBlindedExecutionPayloadEnvelope(blinded)
 }

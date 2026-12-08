@@ -8,8 +8,8 @@ import (
 	"github.com/OffchainLabs/prysm/v7/api/client/builder"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/cache"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/core/blocks"
-	coregloas "github.com/OffchainLabs/prysm/v7/beacon-chain/core/gloas"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/core/helpers"
+	"github.com/OffchainLabs/prysm/v7/beacon-chain/core/heze"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/core/time"
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/state"
 	fieldparams "github.com/OffchainLabs/prysm/v7/config/fieldparams"
@@ -311,7 +311,11 @@ func (vs *Server) applyParentExecutionPayloadToHead(ctx context.Context, head st
 	if err != nil {
 		return errors.Wrap(err, "could not get parent execution payload envelope")
 	}
-	if err := coregloas.ApplyParentExecutionPayload(ctx, head, envelope.Message.ExecutionRequests); err != nil {
+	msg, err := envelope.Envelope()
+	if err != nil {
+		return errors.Wrap(err, "could not get parent execution payload envelope message")
+	}
+	if err := heze.ApplyParentEnvelope(ctx, head, msg); err != nil {
 		return errors.Wrap(err, "could not apply parent execution payload")
 	}
 	return nil

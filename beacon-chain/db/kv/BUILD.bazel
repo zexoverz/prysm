@@ -102,6 +102,7 @@ go_test(
         "deposit_contract_test.go",
         "encoding_test.go",
         "execution_chain_test.go",
+        "execution_payload_envelope_heze_test.go",
         "execution_payload_envelope_test.go",
         "finalized_block_roots_test.go",
         "genesis_test.go",

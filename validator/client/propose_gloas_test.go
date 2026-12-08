@@ -147,8 +147,10 @@ func TestSignExecutionPayloadEnvelope(t *testing.T) {
 	signed, err := validator.signExecutionPayloadEnvelope(t.Context(), kp.pub, 100, envelope)
 	require.NoError(t, err)
 	require.NotNil(t, signed)
-	require.DeepEqual(t, envelope, signed.Message)
-	require.NotNil(t, signed.Signature)
+	signedEnvelope, ok := signed.(*ethpb.SignedExecutionPayloadEnvelope)
+	require.Equal(t, true, ok)
+	require.DeepEqual(t, envelope, signedEnvelope.Message)
+	require.NotNil(t, signedEnvelope.Signature)
 
 	// Verify the signature was computed with the builder domain.
 	expectedRoot, err := signing.ComputeSigningRoot(envelope, builderDomain)
@@ -178,7 +180,9 @@ func TestSignExecutionPayloadEnvelope_VerifySignature(t *testing.T) {
 	signingRoot, err := signing.ComputeSigningRoot(envelope, builderDomain)
 	require.NoError(t, err)
 
-	sig, err := bls.SignatureFromBytes(signed.Signature)
+	signedEnvelope, ok := signed.(*ethpb.SignedExecutionPayloadEnvelope)
+	require.Equal(t, true, ok)
+	sig, err := bls.SignatureFromBytes(signedEnvelope.Signature)
 	require.NoError(t, err)
 	require.Equal(t, true, sig.Verify(kp.pri.PublicKey(), signingRoot[:]))
 }

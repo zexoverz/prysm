@@ -154,7 +154,9 @@ func TestGetExecutionPayloadEnvelope_AcceptsSlotID(t *testing.T) {
 		},
 		Signature: bytesutil.PadTo([]byte("sig"), 96),
 	}
-	require.NoError(t, beaconDB.SaveExecutionPayloadEnvelope(ctx, env))
+	wrappedEnv, err := consensusblocks.WrappedROSignedExecutionPayloadEnvelope(env)
+	require.NoError(t, err)
+	require.NoError(t, beaconDB.SaveExecutionPayloadEnvelope(ctx, wrappedEnv))
 
 	reconstructor := &executiontesting.EngineClient{
 		ExecutionPayloadByBlockHash: map[[32]byte]*enginev1.ExecutionPayload{

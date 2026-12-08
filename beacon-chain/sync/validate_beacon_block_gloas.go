@@ -135,11 +135,7 @@ func (s *Service) fetchPayloadEnvelope(root [32]byte) {
 		if len(envelopes) == 0 {
 			continue
 		}
-		wrapped, err := consensusblocks.WrappedROSignedExecutionPayloadEnvelope(envelopes[0])
-		if err != nil {
-			log.WithError(err).Debug("Could not wrap requested payload envelope")
-			continue
-		}
+		wrapped := envelopes[0]
 		ctx, cancel := context.WithTimeout(s.ctx, params.BeaconConfig().SlotDuration())
 		err = s.cfg.chain.ReceiveExecutionPayloadEnvelope(ctx, wrapped)
 		cancel()

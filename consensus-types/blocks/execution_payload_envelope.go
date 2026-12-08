@@ -10,6 +10,7 @@ import (
 	"github.com/OffchainLabs/prysm/v7/consensus-types/primitives"
 	enginev1 "github.com/OffchainLabs/prysm/v7/proto/engine/v1"
 	ethpb "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1"
+	"github.com/OffchainLabs/prysm/v7/runtime/version"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -118,6 +119,26 @@ func (p *executionPayloadEnvelope) ExecutionRequests() *enginev1.ExecutionReques
 	return ethpb.CopyExecutionRequestsGloas(p.p.ExecutionRequests)
 }
 
+func (p *executionPayloadEnvelope) ExecutionRequestsHeze() *enginev1.ExecutionRequestsHeze {
+	return p.ExecutionRequests().Heze()
+}
+
+func (p *executionPayloadEnvelope) ExecutionRequestsRoot() ([32]byte, error) {
+	return p.p.ExecutionRequests.HashTreeRoot()
+}
+
+func (p *executionPayloadEnvelope) ExecutionRequester() enginev1.ExecutionRequester {
+	return p.p.ExecutionRequests
+}
+
+func (p *executionPayloadEnvelope) Version() int {
+	return version.Gloas
+}
+
+func (p *executionPayloadEnvelope) ParentBlockHash() [field_params.RootLength]byte {
+	return [field_params.RootLength]byte(p.p.Payload.ParentHash)
+}
+
 // BuilderIndex returns the proposer/builder index for the envelope.
 func (p *executionPayloadEnvelope) BuilderIndex() primitives.BuilderIndex {
 	return p.p.BuilderIndex
@@ -178,6 +199,26 @@ func (p *blindedExecutionPayloadEnvelope) IsBlinded() bool {
 
 func (p *blindedExecutionPayloadEnvelope) ExecutionRequests() *enginev1.ExecutionRequestsGloas {
 	return ethpb.CopyExecutionRequestsGloas(p.p.ExecutionRequests)
+}
+
+func (p *blindedExecutionPayloadEnvelope) ExecutionRequestsHeze() *enginev1.ExecutionRequestsHeze {
+	return p.ExecutionRequests().Heze()
+}
+
+func (p *blindedExecutionPayloadEnvelope) ExecutionRequestsRoot() ([32]byte, error) {
+	return p.p.ExecutionRequests.HashTreeRoot()
+}
+
+func (p *blindedExecutionPayloadEnvelope) ExecutionRequester() enginev1.ExecutionRequester {
+	return p.p.ExecutionRequests
+}
+
+func (p *blindedExecutionPayloadEnvelope) Version() int {
+	return version.Gloas
+}
+
+func (p *blindedExecutionPayloadEnvelope) ParentBlockHash() [field_params.RootLength]byte {
+	return [field_params.RootLength]byte(p.p.ParentBlockHash)
 }
 
 func (p *blindedExecutionPayloadEnvelope) BuilderIndex() primitives.BuilderIndex {

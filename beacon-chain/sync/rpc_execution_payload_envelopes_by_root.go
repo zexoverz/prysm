@@ -10,10 +10,10 @@ import (
 	"github.com/OffchainLabs/prysm/v7/beacon-chain/p2p/types"
 	"github.com/OffchainLabs/prysm/v7/cmd/beacon-chain/flags"
 	"github.com/OffchainLabs/prysm/v7/config/params"
-	"github.com/OffchainLabs/prysm/v7/encoding/bytesutil"
+	"github.com/OffchainLabs/prysm/v7/consensus-types/blocks"
+	"github.com/OffchainLabs/prysm/v7/consensus-types/interfaces"
 	"github.com/OffchainLabs/prysm/v7/monitoring/tracing"
 	"github.com/OffchainLabs/prysm/v7/monitoring/tracing/trace"
-	ethpb "github.com/OffchainLabs/prysm/v7/proto/prysm/v1alpha1"
 	libp2pcore "github.com/libp2p/go-libp2p/core"
 	"github.com/pkg/errors"
 )
@@ -66,7 +66,8 @@ func (s *Service) executionPayloadEnvelopesByRootRPCHandler(ctx context.Context,
 
 	type requestedEnvelope struct {
 		root [32]byte
-		env  *ethpb.SignedBlindedExecutionPayloadEnvelope
+		env  interfaces.ROSignedBlindedExecutionPayloadEnvelope
+		hash [32]byte
 	}
 	if s.cfg.executionReconstructor == nil {
 		recordResult(executionPayloadEnvelopeRPCResultError)
@@ -103,12 +104,12 @@ func (s *Service) executionPayloadEnvelopesByRootRPCHandler(ctx context.Context,
 				s.writeErrorResponseToStream(responseCodeServerError, types.ErrGeneric.Error(), stream)
 				return err
 			}
-			if blindedEnvelope == nil || blindedEnvelope.Message == nil {
+			blindedMsg, err := blindedEnvelope.Envelope()
+			if err != nil {
 				continue
 			}
-
-			requestedEnvs = append(requestedEnvs, requestedEnvelope{root: root, env: blindedEnvelope})
-			blockHash := bytesutil.ToBytes32(blindedEnvelope.Message.BlockHash)
+			blockHash := blindedMsg.BlockHash()
+			requestedEnvs = append(requestedEnvs, requestedEnvelope{root: root, env: blindedEnvelope, hash: blockHash})
 			if _, ok := hashSeen[blockHash]; !ok {
 				hashSeen[blockHash] = struct{}{}
 				batchHashes = append(batchHashes, blockHash)
@@ -128,22 +129,15 @@ func (s *Service) executionPayloadEnvelopesByRootRPCHandler(ctx context.Context,
 		}
 
 		for _, req := range requestedEnvs {
-			blockHash := bytesutil.ToBytes32(req.env.Message.BlockHash)
-
-			payload := payloadByHash[blockHash]
+			payload := payloadByHash[req.hash]
 			if payload == nil {
 				log.WithField("root", fmt.Sprintf("%#x", req.root)).Debug("Missing reconstructed payload after successful batch call")
 				continue
 			}
-			envelope := &ethpb.SignedExecutionPayloadEnvelope{
-				Message: &ethpb.ExecutionPayloadEnvelope{
-					Payload:               payload,
-					ExecutionRequests:     req.env.Message.ExecutionRequests,
-					BuilderIndex:          req.env.Message.BuilderIndex,
-					BeaconBlockRoot:       req.env.Message.BeaconBlockRoot,
-					ParentBeaconBlockRoot: req.env.Message.ParentBeaconBlockRoot,
-				},
-				Signature: req.env.Signature,
+			envelope, err := blocks.UnblindEnvelope(req.env, payload)
+			if err != nil {
+				log.WithError(err).WithField("root", fmt.Sprintf("%#x", req.root)).Debug("Could not rebuild execution payload envelope")
+				continue
 			}
 			SetStreamWriteDeadline(stream, defaultWriteDuration)
 			if chunkErr := WriteExecutionPayloadEnvelopeChunk(stream, s.cfg.p2p.Encoding(), envelope); chunkErr != nil {
